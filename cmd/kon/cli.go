@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"slices"
@@ -91,7 +92,12 @@ func run(args []string) error {
 			fmt.Println(cmd.help())
 			return nil
 		}
-		return cmd.run(args[1:])
+		err := cmd.run(args[1:])
+		if errors.Is(err, flag.ErrHelp) {
+			fmt.Println(cmd.help())
+			return nil
+		}
+		return err
 	}
 	return runSession(args)
 }

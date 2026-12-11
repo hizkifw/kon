@@ -176,19 +176,40 @@ func (r *Runtime) changeEffort(pick func(efforts []string, current string) (stri
 	if err != nil {
 		return "", err
 	}
-	updated := r.config
-	updated.ReasoningEffort = profile.effort
-	if err := updated.Save(r.paths.ConfigFile); err != nil {
+	if err := r.saveConfig(func(cfg *config.Config) {
+		cfg.ReasoningEffort = profile.effort
+	}); err != nil {
 		return "", fmt.Errorf("saving reasoning effort: %w", err)
 	}
-	r.config = updated
 	r.active, r.runner = profile, runner
 	return profile.effort, nil
 }
 
+// saveConfig applies mutate to the latest config on disk (when present) and
+// saves it, so runtime updates to default_model or reasoning_effort do not
+// clobber edits made by another kon instance.
+func (r *Runtime) saveConfig(mutate func(*config.Config)) error {
+	updated := r.config
+	if _, err := os.Stat(r.paths.ConfigFile); err == nil {
+		if onDisk, err := config.Load(r.paths.ConfigFile); err == nil {
+			updated = onDisk
+		}
+	}
+	mutate(&updated)
+	if err := updated.Save(r.paths.ConfigFile); err != nil {
+		return err
+	}
+	r.config = updated
+	return nil
+}
+
 // configuredSpec applies config and cached discovery without waiting for the
-// catalog, so a derived model is left unresolved.
+// catalog, so a derived model is left unresolved until the catalog has loaded.
 func (r *Runtime) configuredSpec(name string) (modelSpec, bool) {
+	if r.catalog.Load() != nil {
+		// The catalog is already loaded, so this does not block on it.
+		return r.resolvedSpec(name)
+	}
 	profile, ok := r.config.ResolveModel(name)
 	if !ok {
 		return modelSpec{}, false

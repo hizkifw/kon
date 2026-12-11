@@ -54,7 +54,12 @@ func runTool(args []string) error {
 		fmt.Println(tool.help())
 		return nil
 	}
-	return tool.run(args[1:])
+	err := tool.run(args[1:])
+	if errors.Is(err, flag.ErrHelp) {
+		fmt.Println(tool.help())
+		return nil
+	}
+	return err
 }
 
 func webfetchCommand() command {

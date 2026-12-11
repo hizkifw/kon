@@ -146,9 +146,13 @@ func TestRefreshAndCache(t *testing.T) {
 }
 
 func TestOlderCacheDoesNotReplaceBundledSnapshot(t *testing.T) {
+	bundled, err := New("")
+	if err != nil {
+		t.Fatal(err)
+	}
 	cachePath := filepath.Join(t.TempDir(), "models.json.gz")
 	if err := writeCache(cachePath, cacheFile{
-		FetchedAt: time.Now().Add(-30 * 24 * time.Hour),
+		FetchedAt: bundled.fetchedAt.Add(-time.Hour),
 		Catalog:   json.RawMessage(testCatalog),
 	}); err != nil {
 		t.Fatal(err)

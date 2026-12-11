@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -89,6 +90,8 @@ func parseRunArgs(args []string) (runArgs, error) {
 		name, inline, hasInline := strings.Cut(arg, "=")
 		var err error
 		switch {
+		case arg == "-h" || arg == "--help":
+			return runArgs{}, flag.ErrHelp
 		case arg == "--":
 			parsed.message = args[i+1:]
 			return parsed, parsed.check()

@@ -727,11 +727,15 @@ func TestStartAddsGivenInstructionsLast(t *testing.T) {
 	if err := os.WriteFile(review, []byte("review rules"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	wantReview := review
+	if resolved, err := filepath.EvalSymlinks(review); err == nil {
+		wantReview = resolved
+	}
 	got := prompt(config.Default(), extra)
 	if strings.Contains(got, "stale") {
 		t.Fatalf("given file not read afresh:\n%s", got)
 	}
-	project, given := strings.Index(got, "workspace rules"), strings.Index(got, `<instructions path="`+review+`">`)
+	project, given := strings.Index(got, "workspace rules"), strings.Index(got, `<instructions path="`+wantReview+`">`)
 	if project < 0 || given < 0 || project > given {
 		t.Fatalf("given instructions should follow discovered files:\n%s", got)
 	}
