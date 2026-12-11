@@ -81,7 +81,11 @@ func decodeMedia(data, mime string) (tool.Media, error) {
 func (s *liveSession) mention(uri string) string {
 	path := uri
 	if u, err := url.Parse(uri); err == nil && u.Scheme == "file" {
-		path = filepath.FromSlash(u.Path)
+		p := u.Path
+		if len(p) >= 3 && p[0] == '/' && p[2] == ':' && ((p[1] >= 'A' && p[1] <= 'Z') || (p[1] >= 'a' && p[1] <= 'z')) {
+			p = p[1:]
+		}
+		path = filepath.FromSlash(p)
 		if rel, err := filepath.Rel(s.cwd, path); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 			path = rel
 		}
