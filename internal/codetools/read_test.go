@@ -310,3 +310,19 @@ func TestReadOversizeWebMIsNotMatroska(t *testing.T) {
 		t.Fatalf("oversize webm = %q, failed=%v", result.Content, failed)
 	}
 }
+
+func TestReadPlainTextWithBMOrID3Prefix(t *testing.T) {
+	dir := t.TempDir()
+	for name, content := range map[string]string{
+		"bm25.txt": "BM25 ranking notes for search\n",
+		"id3.txt":  "ID3v2 tag parsing notes\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		result, failed := newExecutor(dir, allInputs, nil).Execute(context.Background(), "read", raw(map[string]any{"path": name}), nil)
+		if failed || len(result.Media) != 0 || !strings.Contains(result.Content, strings.TrimSpace(content)) {
+			t.Fatalf("read %s = %q, media=%#v, failed=%v", name, result.Content, result.Media, failed)
+		}
+	}
+}

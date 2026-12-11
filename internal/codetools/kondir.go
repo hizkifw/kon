@@ -9,7 +9,10 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"sync/atomic"
 )
+
+var konDirSeq atomic.Uint64
 
 // KonDir returns a directory under dataDir that holds only a `kon` running
 // executable. The shell tool puts it first on PATH, so `kon` in the agent's
@@ -42,7 +45,7 @@ func KonDir(dataDir, executable string) (string, error) {
 	// The link is made aside and renamed into place, so another kon starting
 	// at the same moment never finds it missing or half made.
 	link := filepath.Join(dir, konName())
-	tmp := link + "." + strconv.Itoa(os.Getpid())
+	tmp := link + "." + strconv.Itoa(os.Getpid()) + "." + strconv.FormatUint(konDirSeq.Add(1), 10)
 	_ = os.Remove(tmp)
 	// A symbolic link keeps following an executable that kon upgrade replaces.
 	// Windows refuses one without developer mode; a hard link works there, and
