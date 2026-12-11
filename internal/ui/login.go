@@ -140,10 +140,11 @@ func (m Model) beginLogin() (tea.Model, tea.Cmd) {
 	m.message = ""
 	ctx, cancel := context.WithCancel(m.ctx)
 	m.login.cancel = cancel
+	runtime := m.runtime
 	connection := m.login.connection
 	flow := m.login
 	return m, func() tea.Msg {
-		count, verified, err := m.runtime.Login(ctx, connection)
+		count, verified, err := runtime.Login(ctx, connection)
 		return loginDoneMsg{flow: flow, count: count, verified: verified, err: err}
 	}
 }
@@ -153,7 +154,10 @@ func (m Model) finishLogin(done loginDoneMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	m.login.pending = false
-	m.login.cancel = nil
+	if m.login.cancel != nil {
+		m.login.cancel()
+		m.login.cancel = nil
+	}
 	if done.err != nil {
 		m.say(toneDanger, "login failed: "+done.err.Error())
 		return m, nil

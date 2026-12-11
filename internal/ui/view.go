@@ -5,6 +5,7 @@ import (
 	"image/color"
 	"os"
 	"strings"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -21,7 +22,11 @@ func (m *Model) resize() {
 	if m.width <= 0 || m.height <= 0 {
 		return
 	}
-	m.input.SetWidth(max(1, m.width))
+	if m.width > 2 {
+		m.input.SetWidth(m.width - 2)
+	} else {
+		m.input.SetWidth(max(1, m.width))
+	}
 	if m.login != nil {
 		m.login.input.SetWidth(max(1, m.width-2))
 	}
@@ -118,15 +123,16 @@ func (m Model) View() tea.View {
 	if text := m.statusText(); text != "" {
 		status += " · " + text
 	}
-	line := statusStyle.Render(tui.Fit(status, m.width))
+	fitted := tui.Fit(status, m.width)
+	line := statusStyle.Render(fitted)
 	switch t := m.messageTone(); {
 	case m.search != nil:
 	case t != toneInfo:
-		line = statusStyle.Render(toneLine(tui.Fit(status, m.width), len(status)-len(oneLine(m.message)), t))
+		line = statusStyle.Render(toneLine(fitted, len(status)-len(oneLine(m.message)), t))
 	case m.message == "" && m.mode() == "shell":
 		// The prompt runs in the shell rather than going to the agent,
 		// which the brand color marks apart from the faint status around it.
-		line = statusStyle.Render(paintTail(tui.Fit(status, m.width), len(status)-len("shell"), colorAccent))
+		line = statusStyle.Render(paintTail(fitted, len(status)-len("shell"), colorAccent))
 	}
 	transcript := m.viewport.View()
 	if t := m.mainTranscript(); t.selection != nil {
@@ -244,8 +250,13 @@ func toneLine(line string, at int, t tone) string {
 	return paintTail(line, at, t.color())
 }
 
-// paintTail paints line from byte at onward in c, leaving the rest faint.
+// paintTail paints line from byte offset at onward in c, leaving the rest
+// faint. If truncation placed a multi-byte ellipsis across at, step past it so
+// the UTF-8 sequence is never split across two style spans.
 func paintTail(line string, at int, c color.Color) string {
+	for at < len(line) && !utf8.RuneStart(line[at]) {
+		at++
+	}
 	if at >= len(line) {
 		// Truncation cut the tail off entirely.
 		return line

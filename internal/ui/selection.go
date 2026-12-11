@@ -119,6 +119,9 @@ func (m Model) pointAt(x, y int) (point, int) {
 		row, edge = last, row-last
 	}
 	line := view.YOffset() + row
+	if view.LineCount() == 0 {
+		return point{0, 0}, edge
+	}
 	if last := view.LineCount() - 1; line > last {
 		// Below the last line, as on the blank row under it: the selection
 		// runs to that line's end.
@@ -147,7 +150,12 @@ func (m Model) pressMouse(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 	}
-	m.activeTranscript().selection = nil
+	t := m.activeTranscript()
+	if t == nil {
+		m.click = click{}
+		return m, nil
+	}
+	t.selection = nil
 	view, area := m.surface()
 	if msg.Button != tea.MouseLeft || m.drawers.Len() == 0 && m.preview.transcript != nil || !area.Contains(msg.X, msg.Y) || view.LineCount() == 0 {
 		m.click = click{}
@@ -178,8 +186,13 @@ func (m Model) dragMouse(msg tea.MouseMotionMsg) (tea.Model, tea.Cmd) {
 	if !m.click.down {
 		return m, nil
 	}
+	t := m.activeTranscript()
+	if t == nil || m.click.at.line < 0 || m.click.at.line >= len(t.lines) {
+		m.click = click{}
+		return m, nil
+	}
 	p, edge := m.pointAt(msg.X, msg.Y)
-	sel := m.activeTranscript().selection
+	sel := t.selection
 	if sel == nil {
 		// A pointer past the edge has left the pressed cell, though the
 		// cell it is held to is that one.
@@ -192,7 +205,7 @@ func (m Model) dragMouse(msg tea.MouseMotionMsg) (tea.Model, tea.Cmd) {
 		}
 		pressed := cells{m.click.at, m.click.at}
 		sel = &selection{unit: byCell, anchor: pressed, head: pressed}
-		m.activeTranscript().selection = sel
+		t.selection = sel
 	}
 	m.moveHead(p)
 	scroll := edge != 0 && sel.edge == 0
@@ -259,8 +272,13 @@ func (m Model) releaseMouse(msg tea.MouseReleaseMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	h := m.topHelp()
-	sel := m.activeTranscript().selection
-	m.activeTranscript().selection = nil
+	t := m.activeTranscript()
+	if t == nil {
+		m.click = click{}
+		return m, nil
+	}
+	sel := t.selection
+	t.selection = nil
 	clicked := m.click.down && m.click.count == 1
 	m.click.down = false
 	if sel == nil {
