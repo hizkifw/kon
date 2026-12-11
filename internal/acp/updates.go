@@ -109,7 +109,11 @@ func (s *liveSession) startedCall(id typedid.ToolCallID, name string, raw json.R
 // diff stands as its content unless it failed; anything else shows the output
 // the model sees.
 func (s *liveSession) finishedCall(id typedid.ToolCallID, name string, raw json.RawMessage, output string, failed bool, details json.RawMessage) acp.ToolCall {
-	call := acp.ToolCall{SessionUpdate: acp.UpdateToolProgress, ToolCallID: id.String(), Status: acp.StatusCompleted, RawOutput: details}
+	var rawOutput json.RawMessage
+	if len(details) > 0 {
+		rawOutput = rawInput(details)
+	}
+	call := acp.ToolCall{SessionUpdate: acp.UpdateToolProgress, ToolCallID: id.String(), Status: acp.StatusCompleted, RawOutput: rawOutput}
 	if failed {
 		call.Status = acp.StatusFailed
 	}

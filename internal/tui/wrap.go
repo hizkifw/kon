@@ -283,22 +283,26 @@ type Stripper struct {
 }
 
 const (
-	stripGround = iota // plain text
-	stripEsc           // saw ESC; sequence bytes follow
-	stripCSI           // inside CSI; consume through the final byte 0x40-0x7e
-	stripOSC           // inside OSC; consume through BEL or ST (ESC \)
-	stripOSCESC        // inside OSC; saw the ESC of an ST terminator
+	stripGround    = iota // plain text
+	stripEsc              // saw ESC; sequence bytes follow
+	stripCSI              // inside CSI; consume through the final byte 0x40-0x7e
+	stripOSC              // inside OSC; consume through BEL or ST (ESC \)
+	stripOSCESC           // inside OSC; saw the ESC of an ST terminator
+	stripString           // inside DCS/SOS/PM/APC; consume through ST (ESC \)
+	stripStringESC        // inside DCS/SOS/PM/APC; saw the ESC of an ST terminator
+	stripC1               // saw UTF-8 lead 0xC2; drop if followed by 0x80-0x9F
 )
 
-// Strip returns text with escapes and control bytes removed. The result may be
-// shorter than expected when text ends inside a sequence; the rest of that
-// sequence is dropped when it arrives in a later delta.
+// Strip returns text with escapes, C1 controls, and control bytes removed
+// (preserving newline, carriage return, and tab). The result may be shorter
+// than expected when text ends inside a sequence; the rest of that sequence is
+// dropped when it arrives in a later delta.
 func (s *Stripper) Strip(text string) string {
 	if s.state == stripGround {
 		i := 0
 		for i < len(text) {
 			b := text[i]
-			if b == 0x1b || b == 0x7f || (b < 0x20 && b != '\n' && b != '\r' && b != '\t') {
+			if b == 0x1b || b == 0x7f || b == 0xc2 || (b < 0x20 && b != '\n' && b != '\r' && b != '\t') {
 				break
 			}
 			i++
@@ -311,11 +315,23 @@ func (s *Stripper) Strip(text string) string {
 	out.Grow(len(text) + 16)
 	for i := 0; i < len(text); i++ {
 		b := text[i]
+		if s.state == stripC1 {
+			s.state = stripGround
+			if b >= 0x80 && b <= 0x9f {
+				// C1 control U+0080-U+009F (such as U+009B, 8-bit CSI): drop.
+				continue
+			}
+			// Not a C1 control; restore the deferred 0xC2 lead byte and
+			// process b in ground state.
+			out.WriteByte(0xc2)
+		}
 		switch s.state {
 		case stripGround:
 			switch {
 			case b == 0x1b:
 				s.state = stripEsc
+			case b == 0xc2:
+				s.state = stripC1
 			case b == '\n' || b == '\r' || b == '\t':
 				out.WriteByte(b)
 			case b < 0x20 || b == 0x7f:
@@ -329,6 +345,8 @@ func (s *Stripper) Strip(text string) string {
 				s.state = stripCSI
 			case b == ']':
 				s.state = stripOSC
+			case b == 'P' || b == 'X' || b == '^' || b == '_':
+				s.state = stripString
 			case b >= 0x20 && b <= 0x2f:
 				// intermediate byte (as in ESC ( B): stay in the escape
 			default:
@@ -349,7 +367,23 @@ func (s *Stripper) Strip(text string) string {
 			// ST is ESC \. Anything else after ESC inside an OSC is invalid;
 			// consume the byte and resume ground either way.
 			s.state = stripGround
+		case stripString:
+			if b == 0x1b {
+				s.state = stripStringESC
+			}
+		case stripStringESC:
+			if b == '\\' {
+				s.state = stripGround
+			} else if b != 0x1b {
+				s.state = stripString
+			}
 		}
 	}
 	return out.String()
+}
+
+// Sanitize strips escapes, C1 controls, and carriage returns while keeping
+// Stripper's state across deltas.
+func (s *Stripper) Sanitize(text string) string {
+	return strings.ReplaceAll(s.Strip(text), "\r", "")
 }

@@ -61,7 +61,7 @@ func (w *headTailWriter) Write(p []byte) (int, error) {
 	defer w.mu.Unlock()
 	n := len(p)
 	w.total += n
-	if w.all.Len()+n <= w.limit {
+	if w.head == nil && w.all.Len()+n <= w.limit {
 		_, _ = w.all.Write(p)
 		return n, nil
 	}

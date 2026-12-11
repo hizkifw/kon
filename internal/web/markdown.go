@@ -27,14 +27,40 @@ func Markdown(doc *html.Node, base *url.URL) string {
 
 // contentRoot is the element holding the page's content: its <main>, or an
 // element marked role="main", when it has one, and the whole document
-// otherwise.
+// otherwise. Dropped and hidden subtrees (such as <template> or aria-hidden)
+// are pruned so a hidden placeholder never shadows the real <main>.
 func contentRoot(doc *html.Node) *html.Node {
-	for n := range doc.Descendants() {
-		if n.Type == html.ElementNode && (n.DataAtom == atom.Main || attr(n, "role") == "main") {
-			return n
-		}
+	if main := findMain(doc); main != nil {
+		return main
 	}
 	return doc
+}
+
+func findMain(n *html.Node) *html.Node {
+	for child := range n.ChildNodes() {
+		if child.Type != html.ElementNode || skip(child) {
+			continue
+		}
+		if child.DataAtom == atom.Main || attr(child, "role") == "main" {
+			return child
+		}
+		if found := findMain(child); found != nil {
+			return found
+		}
+	}
+	return nil
+}
+
+func hasTable(n *html.Node) bool {
+	for child := range n.ChildNodes() {
+		if child.Type != html.ElementNode || skip(child) {
+			continue
+		}
+		if child.DataAtom == atom.Table || hasTable(child) {
+			return true
+		}
+	}
+	return false
 }
 
 // inlineAtoms are the elements that flow within a line of text. Every other
@@ -172,23 +198,43 @@ func (c converter) list(n *html.Node) []string {
 func (c converter) table(n *html.Node) []string {
 	var rows [][]string
 	width := 0
-	for row := range n.Descendants() {
-		if row.DataAtom == atom.Table {
-			return c.blocks(n)
-		}
-		if row.DataAtom != atom.Tr || skip(row) {
-			continue
-		}
-		var cells []string
-		for cell := range row.ChildNodes() {
-			if (cell.DataAtom == atom.Td || cell.DataAtom == atom.Th) && !skip(cell) {
-				cells = append(cells, strings.ReplaceAll(c.singleLine(cell), "|", `\|`))
+	nested := false
+	var walk func(*html.Node)
+	walk = func(node *html.Node) {
+		for child := range node.ChildNodes() {
+			if child.Type != html.ElementNode || skip(child) {
+				continue
+			}
+			if child.DataAtom == atom.Table {
+				nested = true
+				return
+			}
+			if child.DataAtom == atom.Tr {
+				if hasTable(child) {
+					nested = true
+					return
+				}
+				var cells []string
+				for cell := range child.ChildNodes() {
+					if (cell.DataAtom == atom.Td || cell.DataAtom == atom.Th) && !skip(cell) {
+						cells = append(cells, strings.ReplaceAll(c.singleLine(cell), "|", `\|`))
+					}
+				}
+				if len(cells) > 0 {
+					rows = append(rows, cells)
+					width = max(width, len(cells))
+				}
+				continue
+			}
+			walk(child)
+			if nested {
+				return
 			}
 		}
-		if len(cells) > 0 {
-			rows = append(rows, cells)
-			width = max(width, len(cells))
-		}
+	}
+	walk(n)
+	if nested {
+		return c.blocks(n)
 	}
 	if len(rows) == 0 {
 		return nil
@@ -294,7 +340,15 @@ func (c converter) resolve(href string) string {
 	if href == "" || strings.HasPrefix(href, "#") {
 		return ""
 	}
-	u, err := c.base.Parse(href)
+	var (
+		u   *url.URL
+		err error
+	)
+	if c.base != nil {
+		u, err = c.base.Parse(href)
+	} else {
+		u, err = url.Parse(href)
+	}
 	if err != nil {
 		return ""
 	}
@@ -303,7 +357,7 @@ func (c converter) resolve(href string) string {
 	default:
 		return ""
 	}
-	if u.Scheme == c.base.Scheme && u.Host == c.base.Host && u.User == nil {
+	if c.base != nil && u.Scheme == c.base.Scheme && u.Host == c.base.Host && u.User == nil {
 		path := *u
 		path.Scheme, path.Host = "", ""
 		if path.Path == "" {
@@ -369,17 +423,29 @@ func codeSpan(text string) string {
 }
 
 // textContent is the text inside n exactly as written, with line breaks for
-// <br>, as preformatted text needs it.
+// <br>, as preformatted text needs it. Dropped and hidden descendants (such as
+// copy buttons or aria-hidden line-number gutters) are skipped.
 func textContent(n *html.Node) string {
 	var b strings.Builder
-	for d := range n.Descendants() {
-		switch {
-		case d.Type == html.TextNode:
-			b.WriteString(d.Data)
-		case d.DataAtom == atom.Br:
-			b.WriteString("\n")
+	var walk func(*html.Node)
+	walk = func(node *html.Node) {
+		for child := range node.ChildNodes() {
+			switch child.Type {
+			case html.TextNode:
+				b.WriteString(child.Data)
+			case html.ElementNode:
+				if skip(child) {
+					continue
+				}
+				if child.DataAtom == atom.Br {
+					b.WriteString("\n")
+					continue
+				}
+				walk(child)
+			}
 		}
 	}
+	walk(n)
 	return b.String()
 }
 

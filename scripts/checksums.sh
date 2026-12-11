@@ -20,4 +20,11 @@ if [ "$#" -eq 0 ]; then
   echo "no release archives in $PWD" >&2
   exit 1
 fi
-sha256sum "$@" > checksums.txt
+if command -v sha256sum >/dev/null 2>&1; then
+  sha256sum "$@" > checksums.txt
+elif command -v shasum >/dev/null 2>&1; then
+  shasum -a 256 "$@" > checksums.txt
+else
+  echo "need sha256sum or shasum to write checksums.txt" >&2
+  exit 1
+fi

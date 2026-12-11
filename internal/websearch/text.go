@@ -40,22 +40,27 @@ func Write(w io.Writer, results []Result) error {
 }
 
 // Plain turns a provider's HTML fragment into text: tags are dropped and
-// entities decoded. Use it only for fields a provider documents as markup,
-// since it would also drop a literal "<b>" from plain text.
+// entities decoded. A bare '<' that does not open a closed tag (such as
+// "latency < 5ms") is kept as text rather than swallowing the rest of the
+// snippet.
 func Plain(fragment string) string {
 	var out strings.Builder
-	inTag := false
-	for _, r := range fragment {
-		switch {
-		case r == '<':
-			inTag = true
-		case r == '>' && inTag:
-			inTag = false
-		case !inTag:
-			out.WriteRune(r)
+	out.Grow(len(fragment))
+	for i := 0; i < len(fragment); {
+		if fragment[i] == '<' && i+1 < len(fragment) && isTagStart(fragment[i+1]) {
+			if closeIdx := strings.IndexByte(fragment[i+1:], '>'); closeIdx >= 0 {
+				i += closeIdx + 2
+				continue
+			}
 		}
+		out.WriteByte(fragment[i])
+		i++
 	}
 	return oneLine(html.UnescapeString(out.String()))
+}
+
+func isTagStart(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || b == '/' || b == '!' || b == '?'
 }
 
 // Day reduces a provider's timestamp to YYYY-MM-DD. It returns "" for

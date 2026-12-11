@@ -123,6 +123,12 @@ func (t *transcript) linesFor(width int) []string {
 	// previous current line (and, if nothing is live now, the separator) and
 	// rebuilds only what changed.
 	if t.active != nil && (t.thinking != "" || len(t.stream) > 0) {
+		if t.cachedLive != t.active {
+			t.lines = t.lines[:t.stableN]
+			t.sepDone = false
+			t.liveFin = 0
+			t.cachedLive = t.active
+		}
 		if !t.sepDone && t.stableN > 0 {
 			t.lines = append(t.lines, "")
 			t.sepDone = true
@@ -134,10 +140,11 @@ func (t *transcript) linesFor(width int) []string {
 			t.liveFin++
 		}
 		t.lines = append(t.lines, t.active.currentLines()...)
-	} else if t.sepDone {
+	} else if len(t.lines) > t.stableN || t.sepDone || t.liveFin > 0 || t.cachedLive != nil {
 		t.lines = t.lines[:t.stableN]
 		t.sepDone = false
 		t.liveFin = 0
+		t.cachedLive = nil
 	}
 	// The running timer trails everything, stream and all. Only its own lines
 	// are rebuilt each frame, so a ticking second never repaints the stream.

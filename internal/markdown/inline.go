@@ -264,13 +264,10 @@ func labelText(pieces []piece) string {
 // inner resolves a nested inline style against the theme, keeping the
 // surrounding style when the theme maps the nested one to nothing.
 func inner(theme Theme, style, fallback Style) Style {
-	if resolved := theme.Resolve(style); resolved != style {
+	if resolved := theme.Resolve(style); resolved != StyleNone {
 		return resolved
 	}
-	if style == StyleNone {
-		return fallback
-	}
-	return style
+	return fallback
 }
 
 // proseLines renders a paragraph or text block's inline content with spans.
@@ -419,7 +416,15 @@ func (w *spanWrapper) writeWordRun(p piece) {
 // emitted until the remainder fits; a cluster wider than an empty line is
 // placed alone so the loop always progresses.
 func (w *spanWrapper) hardSplit() {
-	w.addSpace()
+	// Keep the inter-word space when the current line still has room for at
+	// least one cluster after it; otherwise start the hard-wrapped word on a
+	// fresh line so trailing whitespace never lands at column 0.
+	if len(w.cur) > 0 && w.curWidth()+piecesWidth(w.space) >= w.limit {
+		w.space = w.space[:0]
+		w.addNewline()
+	} else {
+		w.addSpace()
+	}
 	for _, p := range w.word {
 		w.appendCur(p)
 	}

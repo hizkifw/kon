@@ -286,6 +286,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// which makes the anchor approximate away from the bottom.
 		below := m.viewport.LinesBelow()
 		m.width, m.height = msg.Width, msg.Height
+		m.click = click{}
 		m.resize()
 		m.refreshTranscript(false)
 		m.viewport.SetLinesBelow(below)
@@ -588,8 +589,6 @@ func (m Model) handleKey(key string) (tea.Model, tea.Cmd, bool) {
 			return m, cmd, true
 		}
 	}
-	m.menu.close()
-	m.closePreview()
 	return m, nil, false
 }
 
