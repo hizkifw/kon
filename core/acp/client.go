@@ -2,6 +2,7 @@ package acp
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -93,28 +94,38 @@ func Spawn(command string, args []string, h Handler) (*Client, error) {
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
+		_ = stdin.Close()
 		return nil, err
 	}
 	if err := cmd.Start(); err != nil {
+		_ = stdin.Close()
 		return nil, fmt.Errorf("start %s: %w", command, err)
 	}
 	c := New(stdout, stdin, h)
+	waitDone := make(chan struct{})
+	go func() {
+		defer close(waitDone)
+		<-c.done
+		_ = cmd.Wait()
+	}()
 	// Closing stdin is how kon acp is asked to shut down; it then cancels
 	// its turns and closes its sessions before exiting. One that has not
 	// exited after a grace period is killed.
+	var stopOnce sync.Once
 	c.stop = func() {
-		stdin.Close()
-		select {
-		case <-c.done:
-		case <-time.After(5 * time.Second):
-			cmd.Process.Kill()
-			<-c.done
-		}
+		stopOnce.Do(func() {
+			c.wmu.Lock()
+			_ = stdin.Close()
+			c.wmu.Unlock()
+			select {
+			case <-c.done:
+			case <-time.After(5 * time.Second):
+				_ = cmd.Process.Kill()
+				<-c.done
+			}
+			<-waitDone
+		})
 	}
-	go func() {
-		<-c.done
-		cmd.Wait()
-	}()
 	return c, nil
 }
 
@@ -161,8 +172,9 @@ func (c *Client) read(r io.Reader) {
 }
 
 func (c *Client) dispatch(m incoming) {
+	hasID := len(m.ID) > 0 && !bytes.Equal(bytes.TrimSpace(m.ID), []byte("null"))
 	switch {
-	case m.Method != "" && len(m.ID) > 0:
+	case m.Method != "" && hasID:
 		// kon never calls the client, but a request deserves an answer.
 		c.send(refusal{JSONRPC: "2.0", ID: m.ID, Error: Error{Code: CodeMethodNotFound, Message: "method not found"}})
 	case m.Method != "":
@@ -188,6 +200,9 @@ func (c *Client) dispatch(m incoming) {
 }
 
 func (c *Client) notification(method string, params json.RawMessage) {
+	if c.h == nil {
+		return
+	}
 	switch method {
 	case "session/update":
 		var n struct {
@@ -255,6 +270,9 @@ func (c *Client) send(v any) error {
 // out. The methods below cover everything kon serves, so Call is for a
 // method they do not.
 func (c *Client) Call(ctx context.Context, method string, params, result any) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	ch := make(chan reply, 1)
 	c.mu.Lock()
 	if c.pending == nil {

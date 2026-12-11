@@ -66,14 +66,14 @@ func withRetries(ctx context.Context, policy retryPolicy, emit func(Event), atte
 		if err == nil || emitted {
 			return response, err
 		}
+		delay, ok := policy.delay(err, retry)
+		if !ok {
+			return response, err
+		}
 		if retry > policy.retries {
 			if policy.retries > 0 {
 				err = fmt.Errorf("gave up after %d retries: %w", policy.retries, err)
 			}
-			return response, err
-		}
-		delay, ok := policy.delay(err, retry)
-		if !ok {
 			return response, err
 		}
 		if emit != nil {

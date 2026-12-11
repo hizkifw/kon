@@ -471,7 +471,9 @@ func decodeResponsesStream(r io.Reader, emit func(Event)) (generation, error) {
 		line := scanner.Text()
 		switch {
 		case strings.HasPrefix(line, "data:"):
-			data = append(data, strings.TrimSpace(line[len("data:"):]))
+			if value := strings.TrimSpace(line[len("data:"):]); value != "" {
+				data = append(data, value)
+			}
 		case line == "":
 			if err := flush(); err != nil {
 				return state.result(), err
@@ -482,6 +484,9 @@ func decodeResponsesStream(r io.Reader, emit func(Event)) (generation, error) {
 		}
 	}
 	if err := scanner.Err(); err != nil {
+		if errors.Is(err, bufio.ErrTooLong) {
+			return state.result(), fmt.Errorf("read responses stream: event exceeded %d bytes: %w", maxEventSize, err)
+		}
 		return state.result(), fmt.Errorf("read responses stream: %w", err)
 	}
 	if err := flush(); err != nil {
@@ -551,10 +556,18 @@ func (state *responsesStreamState) apply(payload string, emit func(Event)) error
 		if state.refused {
 			state.Finish = "refusal"
 		}
-		if event.Type == "response.incomplete" && event.Response != nil && event.Response.IncompleteDetails != nil {
-			state.Finish = session.FinishReason(event.Response.IncompleteDetails.Reason)
-			if state.Finish == "max_output_tokens" {
+		if event.Type == "response.incomplete" {
+			reason := ""
+			if event.Response != nil && event.Response.IncompleteDetails != nil {
+				reason = event.Response.IncompleteDetails.Reason
+			}
+			switch reason {
+			case "":
+				state.Finish = "incomplete"
+			case "max_output_tokens":
 				state.Finish = session.FinishLength
+			default:
+				state.Finish = session.FinishReason(reason)
 			}
 		}
 	}

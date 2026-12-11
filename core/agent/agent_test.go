@@ -321,8 +321,24 @@ func TestSelectCutNeverStartsAtToolResult(t *testing.T) {
 	// past it. The only earlier turn boundary is the first user message, and a
 	// cut there would leave nothing to summarize, so the cut falls back to the
 	// assistant call that opens the tool group.
-	if cut := selectCut(items, 50); cut != 2 {
+	if cut := selectCut(items, 1, 50); cut != 2 {
 		t.Fatalf("cut = %d, want 2, the assistant tool call", cut)
+	}
+}
+
+func TestSelectCutAfterSummaryMakesProgress(t *testing.T) {
+	items := []session.ContextMessage{
+		{EntryID: newTestEntryID(t), Message: session.Message{Role: session.RoleSystem, Parts: []session.Part{{Type: session.PartText, Text: "system"}}}},
+		{Summary: true, Message: session.Message{Role: session.RoleUser, Parts: []session.Part{{Type: session.PartText, Text: "prior summary"}}}},
+		{EntryID: newTestEntryID(t), Message: session.Message{Role: session.RoleUser, Parts: []session.Part{{Type: session.PartText, Text: strings.Repeat("x", 100)}}}},
+		{EntryID: newTestEntryID(t), Message: session.Message{Role: session.RoleAssistant, Parts: []session.Part{{Type: session.PartToolCall, ToolCallID: typedid.ExternalToolCallID("1")}}}},
+		{EntryID: newTestEntryID(t), Message: session.ToolResultMessage("1", "shell", strings.Repeat("y", 100))},
+		{EntryID: newTestEntryID(t), Message: session.Message{Role: session.RoleAssistant, Parts: []session.Part{{Type: session.PartText, Text: "done"}}}},
+	}
+	// Cutting at index 2 (the first user message after the summary) would
+	// drop nothing; selectCut must fall back to the assistant message at 3.
+	if cut := selectCut(items, 2, 50); cut != 3 {
+		t.Fatalf("cut = %d, want 3, the assistant message after the summary's first kept turn", cut)
 	}
 }
 
