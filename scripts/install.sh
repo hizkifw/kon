@@ -86,7 +86,7 @@ esac
 if [ -z "$version" ]; then
   version=$(curl -fsSL -o /dev/null -w '%{url_effective}' "$base_url/latest" | sed 's#/*$##; s#.*/##')
   case "$version" in
-    '' | latest)
+    '' | latest | releases)
       json=$(curl -fsSL -H 'Accept: application/vnd.github+json' \
         -H 'User-Agent: kon-installer' \
         "https://api.github.com/repos/$repo/releases/latest") ||
@@ -105,7 +105,8 @@ name="kon_${version#v}_${os}_${arch}"
 url="$base_url/download/$version"
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/kon.XXXXXX")
-trap 'rm -rf "$tmp"' EXIT HUP INT TERM
+staged=
+trap 'rm -rf "$tmp" ${staged:+"$staged"}' EXIT HUP INT TERM
 
 stage "downloading kon $version ($os/$arch)"
 curl -fsSL -o "$tmp/$name.tar.gz" "$url/$name.tar.gz" ||
@@ -129,8 +130,13 @@ fi
 stage "installing kon $version"
 tar -xzf "$tmp/$name.tar.gz" -C "$tmp" || die "could not extract $name.tar.gz"
 mkdir -p "$install_dir"
-cp "$tmp/$name/kon" "$install_dir/kon"
-chmod 0755 "$install_dir/kon"
+# Stage beside the target and rename into place so replacing a running kon
+# never hits ETXTBSY on Linux or invalidates a cached signature on macOS.
+staged=$(mktemp "$install_dir/.kon.XXXXXX")
+cp "$tmp/$name/kon" "$staged"
+chmod 0755 "$staged"
+mv -f "$staged" "$install_dir/kon"
+staged=
 
 # The new binary applies pending storage migrations and refreshes the model
 # catalog. Its own lines name internal steps ("check unmarked storage") that
