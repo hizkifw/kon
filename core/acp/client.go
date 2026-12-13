@@ -114,9 +114,10 @@ func Spawn(command string, args []string, h Handler) (*Client, error) {
 	var stopOnce sync.Once
 	c.stop = func() {
 		stopOnce.Do(func() {
-			c.wmu.Lock()
+			// Close stdin without taking wmu: a send stuck on a full pipe
+			// holds wmu, and closing the descriptor unblocks it so shutdown
+			// can still reach the 5-second kill.
 			_ = stdin.Close()
-			c.wmu.Unlock()
 			select {
 			case <-c.done:
 			case <-time.After(5 * time.Second):

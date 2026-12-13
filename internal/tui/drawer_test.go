@@ -109,6 +109,18 @@ func TestPaintFitsTheScreenAndRunsOnClose(t *testing.T) {
 	}
 }
 
+func TestPaintShortTerminalKeepsHints(t *testing.T) {
+	s := stack(50, 2)
+	s.Open(&Drawer[*host]{Title: "side", Content: lines{"body"}})
+	screen := s.Paint(nil, []string{"a", "b"})
+	if len(screen) != 2 {
+		t.Fatalf("painted %d rows, want 2", len(screen))
+	}
+	if !strings.Contains(ansi.Strip(screen[0]), " side") || !strings.Contains(ansi.Strip(screen[1]), "esc close") {
+		t.Fatalf("short drawer lost title or hints: %q", screen)
+	}
+}
+
 func TestTrailHeadsTheDrawerAndItsCrumbsAreClicked(t *testing.T) {
 	s := stack(80, 24)
 	h := &host{}

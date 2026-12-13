@@ -48,8 +48,15 @@ func TestWriteFormatsResults(t *testing.T) {
 }
 
 func TestPlainAndDay(t *testing.T) {
-	if got := Plain("Tom &amp; <strong>Jerry</strong>\n &lt;3"); got != "Tom & Jerry <3" {
-		t.Fatalf("Plain = %q", got)
+	for in, want := range map[string]string{
+		"Tom &amp; <strong>Jerry</strong>\n &lt;3": "Tom & Jerry <3",
+		"latency < 5ms": "latency < 5ms",
+		"a<b, c>d":      "a<b, c>d",
+		`before <!-- note --> <a href="x>y">link</a>`: "before link",
+	} {
+		if got := Plain(in); got != want {
+			t.Errorf("Plain(%q) = %q, want %q", in, got, want)
+		}
 	}
 	for timestamp, want := range map[string]string{
 		"2024-05-01T12:00:00Z": "2024-05-01", "2024-05-01": "2024-05-01",

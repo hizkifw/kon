@@ -350,11 +350,14 @@ func (c *conn) adopt(runtime Runtime, cwd string) (*liveSession, error) {
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
+		s.cancel()
 		return nil, errors.Join(app.ErrClosed, runtime.Close())
 	}
 	if existing, ok := c.sessions[s.id]; ok {
 		c.mu.Unlock()
-		return existing, runtime.Close()
+		s.cancel()
+		_ = runtime.Close()
+		return existing, nil
 	}
 	c.sessions[s.id] = s
 	c.handlers.Add(1)

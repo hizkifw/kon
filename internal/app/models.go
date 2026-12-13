@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -191,9 +192,13 @@ func (r *Runtime) changeEffort(pick func(efforts []string, current string) (stri
 func (r *Runtime) saveConfig(mutate func(*config.Config)) error {
 	updated := r.config
 	if _, err := os.Stat(r.paths.ConfigFile); err == nil {
-		if onDisk, err := config.Load(r.paths.ConfigFile); err == nil {
-			updated = onDisk
+		onDisk, err := config.Load(r.paths.ConfigFile)
+		if err != nil {
+			return err
 		}
+		updated = onDisk
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
 	mutate(&updated)
 	if err := updated.Save(r.paths.ConfigFile); err != nil {
