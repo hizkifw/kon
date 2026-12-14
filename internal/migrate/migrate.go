@@ -201,7 +201,7 @@ func run(ctx context.Context, paths config.Paths, version int, registry []Step, 
 	return nil
 }
 
-func writeVersion(paths config.Paths, version int) (err error) {
+func writeVersion(paths config.Paths, version int) error {
 	f, err := os.OpenFile(versionPath(paths), os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
 		return fmt.Errorf("open storage version: %w", err)
@@ -212,8 +212,11 @@ func writeVersion(paths config.Paths, version int) (err error) {
 		return fmt.Errorf("read storage version: %w", err)
 	}
 	previous, complete, err := parseVersions(b)
-	if err != nil || previous+1 != version {
+	if err != nil {
 		return fmt.Errorf("cannot record storage version %d after %d: %w", version, previous, err)
+	}
+	if previous+1 != version {
+		return fmt.Errorf("cannot record storage version %d after %d", version, previous)
 	}
 	if err := f.Truncate(int64(complete)); err != nil {
 		return err

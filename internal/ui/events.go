@@ -22,11 +22,11 @@ func (m *Model) applyAgentEvent(event agent.Event) bool {
 	switch event.Kind {
 	case agent.EventText:
 		m.streamed.all, m.streamed.context = m.streamed.all+1, m.streamed.context+1
-		m.transcript.appendStream(tui.Sanitize(event.Text))
+		m.transcript.appendStream(event.Text)
 		return true
 	case agent.EventThinking:
 		m.streamed.all, m.streamed.context = m.streamed.all+1, m.streamed.context+1
-		m.transcript.appendThinking(tui.Sanitize(event.Text))
+		m.transcript.appendThinking(event.Text)
 		return true
 	case agent.EventAssistantDone:
 		m.transcript.finishStream()
@@ -49,7 +49,7 @@ func (m *Model) applyAgentEvent(event agent.Event) bool {
 		m.setTurnVerb("Compacting")
 	case agent.EventCompactionText:
 		m.streamed.all++
-		m.transcript.appendCompaction(tui.Sanitize(event.Text))
+		m.transcript.appendCompaction(event.Text)
 		return true
 	case agent.EventCompacted:
 		m.transcript.finishCompaction(tui.Sanitize(event.Text), compactedLabel(event.Tokens, event.Estimated))

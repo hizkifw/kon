@@ -647,13 +647,15 @@ func (r *Runtime) SwitchModel(name string) error {
 	if err != nil {
 		return err
 	}
-	// Persist the selection so the next kon launch starts on this model.
-	r.config.DefaultModel = profile.Name
-	r.config.ReasoningEffort = ""
-	if err := r.config.Save(r.paths.ConfigFile); err != nil {
+	// The model_change entry is already durable in the session, so adopt the
+	// new runner even if persisting default_model to config.json fails.
+	r.active, r.runner, r.problem, r.phase = profile, runner, nil, PhaseReady
+	if err := r.saveConfig(func(cfg *config.Config) {
+		cfg.DefaultModel = profile.Name
+		cfg.ReasoningEffort = ""
+	}); err != nil {
 		return fmt.Errorf("model switched to %s, but saving config: %w", name, err)
 	}
-	r.active, r.runner, r.problem, r.phase = profile, runner, nil, PhaseReady
 	return nil
 }
 
@@ -808,7 +810,7 @@ func (r *Runtime) Close() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.store == nil {
-		return nil
+		return r.cleanupErr
 	}
 	err := errors.Join(r.cleanupErr, r.closeStore(r.store))
 	r.store, r.runner = nil, nil
@@ -832,13 +834,13 @@ func (r *Runtime) systemPrompt() (string, error) {
 		// Working inside the config directory would otherwise list the global
 		// file twice.
 		files = append(files, slices.DeleteFunc(discovered, func(file contextfiles.File) bool {
-			return hasGlobal && file.Path == global.Path
+			return hasGlobal && sameContextFile(file.Path, global.Path)
 		})...)
 	}
 	// An instruction file that was also discovered is listed once, in the
 	// place it was given, so the order the caller chose holds.
 	files = slices.DeleteFunc(files, func(file contextfiles.File) bool {
-		return slices.ContainsFunc(r.instructions, func(given contextfiles.File) bool { return given.Path == file.Path })
+		return slices.ContainsFunc(r.instructions, func(given contextfiles.File) bool { return sameContextFile(given.Path, file.Path) })
 	})
 	// Given files are read afresh, as discovered ones are, so an edit applies
 	// to the next new session.
@@ -853,6 +855,23 @@ func (r *Runtime) systemPrompt() (string, error) {
 		files = append(files, given)
 	}
 	return prompt.System(r.basePrompt, r.cwd, files, r.config.WebSearch.Enabled()), nil
+}
+
+// sameContextFile reports whether a and b refer to the same file, including
+// across symlinks (for example a dotfiles repo linked into ~/.config).
+func sameContextFile(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	if a == b {
+		return true
+	}
+	ai, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	bi, err := os.Stat(b)
+	return err == nil && os.SameFile(ai, bi)
 }
 
 // prepareSession creates a new session for profile. A model that is not ready

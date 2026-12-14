@@ -201,6 +201,7 @@ func (e *FinishError) Error() string {
 var abandonedReasons = map[session.FinishReason]bool{
 	"error":                        true,
 	"aborted":                      true,
+	"incomplete":                   true,
 	"insufficient_system_resource": true,
 }
 

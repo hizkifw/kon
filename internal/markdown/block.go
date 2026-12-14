@@ -122,18 +122,24 @@ func blankAfterFirstLine(gap []byte) bool {
 	return len(bytes.Trim(rest, " \t\n")) == 0
 }
 
-// fenceCloserLine reports whether line is a fenced-code closer: a run of at
-// least three backticks or tildes (of one kind) with optional trailing
-// whitespace. The line must already have leading spaces trimmed.
+// fenceCloserLine reports whether line is a fenced-code closer: up to three
+// leading spaces, a run of at least three backticks or tildes (of one kind),
+// and optional trailing whitespace up to EOL.
 func fenceCloserLine(line []byte) bool {
 	i := 0
-	for i < len(line) && (line[i] == '`' || line[i] == '~') && i < 3 {
-		if line[i] != line[0] {
-			return false
-		}
+	for i < 3 && i < len(line) && line[i] == ' ' {
 		i++
 	}
-	if i < 3 {
+	if i >= len(line) || (line[i] != '`' && line[i] != '~') {
+		return false
+	}
+	marker := line[i]
+	n := 0
+	for i < len(line) && line[i] == marker {
+		i++
+		n++
+	}
+	if n < 3 {
 		return false
 	}
 	for ; i < len(line); i++ {
@@ -176,6 +182,9 @@ func opensNewBlock(line []byte) bool {
 		// only spaces between. List items cannot close a preceding block.
 		n := 0
 		for j := i; j < len(line); j++ {
+			if line[j] == '\n' || line[j] == '\r' {
+				break
+			}
 			if line[j] == line[i] {
 				n++
 			} else if line[j] != ' ' && line[j] != '\t' {
@@ -199,7 +208,7 @@ func blankSafeBoundary(source []byte, off int, prev ast.NodeKind) bool {
 	i := off
 	for i < len(source) {
 		j := i
-		for j < len(source) && (source[j] == ' ' || source[j] == '\t') {
+		for j < len(source) && (source[j] == ' ' || source[j] == '\t' || source[j] == '\r') {
 			j++
 		}
 		if j >= len(source) {
@@ -209,7 +218,14 @@ func blankSafeBoundary(source []byte, off int, prev ast.NodeKind) bool {
 			i = j + 1
 			continue
 		}
-		line := source[j:]
+		// Keep leading indentation on line so opensNewBlock, listMarkerAt, and
+		// indentedLine can distinguish 0-3 space openers from 4+ space indented
+		// continuations.
+		line := source[i:]
+		if nl := bytes.IndexByte(line, '\n'); nl >= 0 {
+			line = line[:nl]
+		}
+		line = bytes.TrimSuffix(line, []byte("\r"))
 		if opensNewBlock(line) {
 			return true
 		}
@@ -244,7 +260,7 @@ func listMarkerAt(line []byte) bool {
 	switch line[i] {
 	case '-', '*', '+':
 		return i+1 >= len(line) || line[i+1] == ' ' || line[i+1] == '\t' || line[i+1] == '\n'
-	case '1', '2', '3', '4', '5', '6', '7', '8', '9':
+	case '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
 		j := i
 		for j < len(line) && line[j] >= '0' && line[j] <= '9' {
 			j++
@@ -273,12 +289,17 @@ func listMarkerPrefixAt(line []byte) bool {
 		// A bare bullet char may grow "- text"; a marker with anything
 		// after it is complete (listMarkerAt already covers that).
 		return i+1 >= len(line)
-	case '1', '2', '3', '4', '5', '6', '7', '8', '9':
-		// Any digit run without a following delimiter is a marker prefix:
-		// "1", "12", "1." all qualify ("1." may still grow " y" and the
-		// delimiter case is covered by listMarkerAt, but treating it as a
-		// prefix too is harmless — same refusal).
-		return true
+	case '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
+		// A bare digit run (or digits + '.'/')' at end of line) may still
+		// grow into an ordered list item; prose like "2026 was..." cannot.
+		j := i
+		for j < len(line) && line[j] >= '0' && line[j] <= '9' {
+			j++
+		}
+		if j == len(line) {
+			return true
+		}
+		return j+1 == len(line) && (line[j] == '.' || line[j] == ')')
 	}
 	return false
 }
@@ -406,14 +427,10 @@ func (r *blockRenderer) renderChildren(node ast.Node, source []byte, freezeOnly 
 				// "```"), so the fence stays open until that newline too.
 				if stop := subtreeStop(c); stop >= 0 {
 					closerAt := lineStartBefore(source, stop)
-					if closerAt > stop || bytes.IndexByte(source[closerAt:], '\n') >= 0 {
-						closerLine := bytes.TrimLeft(source[closerAt:], " ")
-						if len(closerLine) > 0 && fenceCloserLine(closerLine) {
-							nl := bytes.IndexByte(source[closerAt:], '\n')
-							if nl >= 0 {
-								closed = true
-								end = closerAt + nl + 1
-							}
+					if nl := bytes.IndexByte(source[closerAt:], '\n'); nl >= 0 {
+						if fenceCloserLine(source[closerAt : closerAt+nl]) {
+							closed = true
+							end = closerAt + nl + 1
 						}
 					}
 				}

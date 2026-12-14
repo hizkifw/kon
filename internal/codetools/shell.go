@@ -241,14 +241,41 @@ func (t *shellTool) Run(ctx context.Context, env tool.Env, raw json.RawMessage) 
 	// interrupt, it is killed once the grace period passes. WaitDelay is the
 	// backstop that unblocks Wait even if a process survives both.
 	configureProcessGroup(cmd)
+	// cancelMu guards the SIGKILL escalation timer against cmd.Wait returning
+	// first, so a fast-exiting process never triggers a late kill against a
+	// recycled process group ID.
+	var (
+		cancelMu  sync.Mutex
+		killTimer *time.Timer
+		exited    bool
+	)
 	cmd.Cancel = func() error {
 		if err := interruptProcess(cmd); err != nil {
-			return err
+			if errors.Is(err, os.ErrProcessDone) {
+				return err
+			}
+			// Without an attached console (for example on Windows under ACP or
+			// CI), interrupt fails; fall back to killing the process directly
+			// instead of stalling until WaitDelay.
+			return killProcess(cmd)
 		}
-		time.AfterFunc(shellInterruptGrace, func() { _ = killProcess(cmd) })
+		cancelMu.Lock()
+		if !exited {
+			killTimer = time.AfterFunc(shellInterruptGrace, func() {
+				cancelMu.Lock()
+				stillRunning := !exited
+				cancelMu.Unlock()
+				if stillRunning {
+					_ = killProcess(cmd)
+				}
+			})
+		}
+		cancelMu.Unlock()
 		return nil
 	}
-	cmd.WaitDelay = shellInterruptGrace
+	// Leave room past shellInterruptGrace so our process-group SIGKILL runs
+	// before exec's single-process WaitDelay backstop.
+	cmd.WaitDelay = shellInterruptGrace + time.Second
 	// Output is captured through a pipe the tool owns. Handing the child the
 	// write end as an *os.File means exec passes the descriptor straight
 	// through, without an intermediary copying goroutine: Wait reports the
@@ -314,6 +341,13 @@ func (t *shellTool) Run(ctx context.Context, env tool.Env, raw json.RawMessage) 
 	t.track(cmd)
 	defer t.track(nil)
 	err := cmd.Wait()
+	cancelMu.Lock()
+	exited = true
+	if killTimer != nil {
+		killTimer.Stop()
+	}
+	cancelMu.Unlock()
+	t.track(nil)
 	elapsed := time.Since(start).Round(10 * time.Millisecond)
 	// Give the reader a moment to pick up whatever the command wrote last,
 	// then unblock it even if a grandchild still holds the write end.

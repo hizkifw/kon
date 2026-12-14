@@ -101,7 +101,8 @@ func (s Spec) Connect(conn Connection) (Connection, error) {
 	if conn.BaseURL == "" {
 		return Connection{}, errors.New("requires base_url")
 	}
-	if s.KeyRequired && strings.TrimSpace(conn.APIKey) == "" {
+	conn.APIKey = strings.TrimSpace(conn.APIKey)
+	if s.KeyRequired && conn.APIKey == "" {
 		return Connection{}, errors.New("requires api_key")
 	}
 	return conn, nil

@@ -243,8 +243,19 @@ func (m Message) ToolResult() (typedid.ToolCallID, string) {
 // requires, unique tool call IDs, and well-formed media parts.
 func (m Message) Validate() error {
 	switch m.Role {
-	case RoleSystem, RoleUser:
+	case RoleSystem:
 		if m.Text() == "" {
+			return fmt.Errorf("%s message content must not be empty", m.Role)
+		}
+	case RoleUser:
+		hasContent := m.Text() != ""
+		for _, part := range m.Parts {
+			if part.Type == PartMedia {
+				hasContent = true
+				break
+			}
+		}
+		if !hasContent {
 			return fmt.Errorf("%s message content must not be empty", m.Role)
 		}
 	case RoleAssistant:

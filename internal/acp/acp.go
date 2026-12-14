@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"strconv"
 	"sync"
@@ -330,7 +331,10 @@ func (c *conn) reopen(params json.RawMessage) (*liveSession, error) {
 	}
 	runtime, err := c.server.Start(cwd, id, "")
 	if err != nil {
-		return nil, &acp.Error{Code: acp.CodeNotFound, Message: err.Error()}
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, &acp.Error{Code: acp.CodeNotFound, Message: err.Error()}
+		}
+		return nil, err
 	}
 	// Another kon is writing the session, so this one could only follow it.
 	if runtime.State().Following() {
@@ -346,7 +350,14 @@ func (c *conn) adopt(runtime Runtime, cwd string) (*liveSession, error) {
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
+		s.cancel()
 		return nil, errors.Join(app.ErrClosed, runtime.Close())
+	}
+	if existing, ok := c.sessions[s.id]; ok {
+		c.mu.Unlock()
+		s.cancel()
+		_ = runtime.Close()
+		return existing, nil
 	}
 	c.sessions[s.id] = s
 	c.handlers.Add(1)

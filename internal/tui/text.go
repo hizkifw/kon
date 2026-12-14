@@ -3,7 +3,6 @@ package tui
 import (
 	"strings"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -18,24 +17,13 @@ func (r Rect) Contains(x, y int) bool {
 // Fit shortens value to width cells, ending it with an ellipsis when it had
 // to cut; a width below 1 leaves it whole.
 func Fit(value string, width int) string {
-	if width <= 0 || lipgloss.Width(value) <= width {
+	if width <= 0 || ansi.StringWidth(value) <= width {
 		return value
 	}
 	if width == 1 {
 		return "…"
 	}
-	var out strings.Builder
-	used := 0
-	for _, r := range value {
-		runeWidth := lipgloss.Width(string(r))
-		if used+runeWidth > width-1 {
-			break
-		}
-		out.WriteRune(r)
-		used += runeWidth
-	}
-	out.WriteRune('…')
-	return out.String()
+	return ansi.Truncate(value, width, "…")
 }
 
 // Pad fills line out to width cells, or cuts it to them, so nothing under
@@ -60,25 +48,5 @@ func Splice(line, over string, x, w, width int) string {
 // leaving its payload behind as text once the ESC is gone.
 func Sanitize(s string) string {
 	var strip Stripper
-	return dropC1(strings.ReplaceAll(strip.Strip(s), "\r", ""))
-}
-
-// dropC1 removes C1 control characters (U+0080-U+009F), which some terminals
-// act on like the ESC sequences they abbreviate: U+009B is CSI. In UTF-8 each
-// is 0xC2 followed by 0x80-0x9F, and 0xC2 is only ever a lead byte, so a byte
-// scan cannot split another character.
-func dropC1(s string) string {
-	if strings.IndexByte(s, 0xc2) < 0 {
-		return s
-	}
-	var out strings.Builder
-	out.Grow(len(s))
-	for i := 0; i < len(s); i++ {
-		if s[i] == 0xc2 && i+1 < len(s) && s[i+1] >= 0x80 && s[i+1] <= 0x9f {
-			i++
-			continue
-		}
-		out.WriteByte(s[i])
-	}
-	return out.String()
+	return strip.Sanitize(s)
 }

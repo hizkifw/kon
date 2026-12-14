@@ -621,7 +621,9 @@ func decodeMessagesStream(r io.Reader, emit func(Event)) (generation, error) {
 		line := scanner.Text()
 		switch {
 		case strings.HasPrefix(line, "data:"):
-			data = append(data, strings.TrimSpace(line[len("data:"):]))
+			if value := strings.TrimSpace(line[len("data:"):]); value != "" {
+				data = append(data, value)
+			}
 		case line == "":
 			if err := flush(); err != nil {
 				return result(), err
@@ -632,6 +634,9 @@ func decodeMessagesStream(r io.Reader, emit func(Event)) (generation, error) {
 		}
 	}
 	if err := scanner.Err(); err != nil {
+		if errors.Is(err, bufio.ErrTooLong) {
+			return result(), fmt.Errorf("read messages stream: event exceeded %d bytes: %w", maxEventSize, err)
+		}
 		return result(), fmt.Errorf("read messages stream: %w", err)
 	}
 	if err := flush(); err != nil {

@@ -95,6 +95,7 @@ type transcript struct {
 	stableN     int
 	sepDone     bool
 	liveFin     int
+	cachedLive  liveRenderer
 	// liveTimer is the running turn's "Working… 12s" indicator, or "" when no
 	// turn is in flight. It is rendered as a trailing line after the live tail,
 	// so it repaints each second without disturbing the stream caches above it.
@@ -209,7 +210,7 @@ func (t *transcript) appendCompaction(text string) {
 	if !t.compacting {
 		t.beginCompaction()
 	}
-	clean := t.strip.Strip(text)
+	clean := t.strip.Sanitize(text)
 	t.stream = append(t.stream, clean...)
 	t.ensureMessage().append(clean)
 }
@@ -234,7 +235,7 @@ func (t *transcript) appendThinking(text string) {
 	// Stripped bytes feed both the live stream and the buffered text, so the
 	// block this stream later becomes wraps identically on the stable path
 	// (plainWrapper cannot parse escape sequences; see tui.Stripper).
-	clean := t.strip.Strip(text)
+	clean := t.strip.Sanitize(text)
 	t.ensureThinking().append(clean)
 	t.thinking += clean
 }
@@ -252,7 +253,7 @@ func (t *transcript) appendStream(text string) {
 		t.add(block{kind: blockThinking, text: t.thinking})
 		t.thinking = ""
 	}
-	clean := t.strip.Strip(text)
+	clean := t.strip.Sanitize(text)
 	t.stream = append(t.stream, clean...)
 	t.ensureMessage().append(clean)
 }

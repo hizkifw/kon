@@ -206,6 +206,10 @@ func (s *liveSession) goAgentTurn(t *turn, text string) {
 // agentTurn runs a turn kon started, bracketed by the extension's turn
 // notifications.
 func (s *liveSession) agentTurn(t *turn, text string) {
+	if t.ctx.Err() != nil {
+		s.finish(t, false)
+		return
+	}
 	s.conn.out.notify(acp.MethodTurnStart, acp.SessionParams{SessionID: s.id})
 	s.update(acp.ContentChunk{SessionUpdate: acp.UpdateUserMessage, Content: acp.TextBlock(text)})
 	stop, err := s.run(t, agent.Prompt{Text: text})

@@ -71,14 +71,14 @@ type Spec struct {
 }
 
 var specs = map[Format]Spec{
-	OpenAI:           {DefaultBaseURL: "https://api.openai.com/v1", ReasoningField: "reasoning_content"},
-	OpenAICompatible: {ReasoningField: "reasoning_content", ListingOptional: true},
-	OpenRouter:       {DefaultBaseURL: "https://openrouter.ai/api/v1", NestedEffort: true, ReasoningField: "reasoning"},
-	Ollama:           {DefaultBaseURL: "http://localhost:11434", APIPath: "/v1", ReasoningField: "reasoning_content"},
+	OpenAI:           {Protocol: ChatCompletions, DefaultBaseURL: "https://api.openai.com/v1", ReasoningField: "reasoning_content"},
+	OpenAICompatible: {Protocol: ChatCompletions, ReasoningField: "reasoning_content", ListingOptional: true},
+	OpenRouter:       {Protocol: ChatCompletions, DefaultBaseURL: "https://openrouter.ai/api/v1", NestedEffort: true, ReasoningField: "reasoning"},
+	Ollama:           {Protocol: ChatCompletions, DefaultBaseURL: "http://localhost:11434", APIPath: "/v1", ReasoningField: "reasoning_content"},
+	OpenAIResponses:  {Protocol: Responses, DefaultBaseURL: "https://api.openai.com/v1"},
 	// Anthropic-compatible services do not all list models; a bad key still
 	// fails the listing with 401 rather than 404.
-	OpenAIResponses: {Protocol: Responses, DefaultBaseURL: "https://api.openai.com/v1"},
-	Anthropic:       {Protocol: Messages, DefaultBaseURL: "https://api.anthropic.com/v1", ListingOptional: true},
+	Anthropic: {Protocol: Messages, DefaultBaseURL: "https://api.anthropic.com/v1", ListingOptional: true},
 }
 
 // AuthHeaders are the headers that carry an API key, and any the protocol

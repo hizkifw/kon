@@ -269,6 +269,7 @@ func (m Model) Init() tea.Cmd {
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var commands []tea.Cmd
+	keyPressed := false
 	switch msg := msg.(type) {
 	case mentionFilesMsg:
 		return m.applyMentionFiles(msg)
@@ -286,6 +287,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// which makes the anchor approximate away from the bottom.
 		below := m.viewport.LinesBelow()
 		m.width, m.height = msg.Width, msg.Height
+		m.click = click{}
 		m.resize()
 		m.refreshTranscript(false)
 		m.viewport.SetLinesBelow(below)
@@ -357,9 +359,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if handled {
 			return updated, cmd
 		}
-		// handleKey closed the popup and may have updated the model; keep
-		// those changes while normal input handling continues below.
+		// Keep any changes handleKey made; menu/preview stay open for keys
+		// that edit the prompt or move the cursor and close below otherwise.
 		m = updated.(Model)
+		keyPressed = true
 	}
 	if m.login != nil {
 		return m.updateLogin(msg)
@@ -383,6 +386,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Mentions follow the cursor, including edits in the middle of a prompt.
 		commands = append(commands, m.refreshInput())
 		return m, tea.Batch(commands...)
+	}
+	if keyPressed {
+		m.menu.close()
+		m.closePreview()
 	}
 	m.resize()
 	return m, tea.Batch(commands...)
@@ -588,8 +595,6 @@ func (m Model) handleKey(key string) (tea.Model, tea.Cmd, bool) {
 			return m, cmd, true
 		}
 	}
-	m.menu.close()
-	m.closePreview()
 	return m, nil, false
 }
 

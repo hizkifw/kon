@@ -155,7 +155,24 @@ try {
   Expand-Archive -Path $zipPath -DestinationPath $tmp
   New-Item -ItemType Directory -Path $installDir -Force | Out-Null
   $binary = Join-Path $installDir 'kon.exe'
-  Copy-Item -Path (Join-Path $tmp "$name\kon.exe") -Destination $binary -Force
+  $staged = Join-Path $installDir ("kon." + [guid]::NewGuid().ToString('n') + '.tmp')
+  $old = "$binary.old." + [guid]::NewGuid().ToString('n')
+  # Windows refuses to overwrite a running executable, so stage beside the
+  # target and rename the running binary aside under a unique name (so a
+  # second reinstall while an older kon is still running also succeeds).
+  Copy-Item -Path (Join-Path $tmp "$name\kon.exe") -Destination $staged -Force
+  try {
+    if (Test-Path $binary) { Move-Item -Path $binary -Destination $old -Force }
+    Move-Item -Path $staged -Destination $binary -Force
+  } catch {
+    if (-not (Test-Path $binary) -and (Test-Path $old)) {
+      Move-Item -Path $old -Destination $binary -Force -ErrorAction SilentlyContinue
+    }
+    if (Test-Path $staged) { Remove-Item -Path $staged -Force -ErrorAction SilentlyContinue }
+    throw
+  }
+  Get-ChildItem -Path $installDir -Filter 'kon.exe.old*' -ErrorAction SilentlyContinue |
+    Remove-Item -Force -ErrorAction SilentlyContinue
 
   # The new binary applies pending storage migrations and refreshes the model
   # catalog. Its own lines name internal steps ("check unmarked storage") that

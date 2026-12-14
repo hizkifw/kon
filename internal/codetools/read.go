@@ -133,20 +133,43 @@ func (t readTool) Run(_ context.Context, env tool.Env, raw json.RawMessage) (too
 	if err != nil {
 		return tool.Result{}, err
 	}
-	// A file larger than any mode can accept is rejected from its size and a
-	// short prefix, never loaded whole: reading a multi-gigabyte file just to
-	// refuse it would spike memory for nothing. The prefix still carries the
+	// Open once so the size check and the read see the same file, and refuse
+	// non-regular files (FIFOs, devices) rather than hanging or exhausting
+	// memory. A file larger than any mode can accept is rejected from its size
+	// and a short prefix, never loaded whole: the prefix still carries the
 	// format's magic, so an oversized video is named as such rather than as an
 	// oversized text file.
-	if info, statErr := os.Stat(path); statErr == nil && info.Mode().IsRegular() && info.Size() > maxMediaBytes {
-		return tool.Result{}, rejectOversize(path, env.Inputs)
+	f, err := os.Open(path)
+	if err != nil {
+		return tool.Result{}, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return tool.Result{}, err
+	}
+	if info.IsDir() {
+		return tool.Result{}, fmt.Errorf("read %s: is a directory", path)
+	}
+	if !info.Mode().IsRegular() {
+		return tool.Result{}, fmt.Errorf("%s is not a regular file", path)
+	}
+	if info.Size() > maxMediaBytes {
+		prefix, err := readPrefix(f, 512)
+		if err != nil {
+			return tool.Result{}, err
+		}
+		return tool.Result{}, rejectOversize(path, prefix, env.Inputs)
 	}
 	// Read once and route by content, not extension: any real image is an
 	// image whatever it is named (or not named), and binary data never reaches
 	// the text limits or the UTF-8 check with a confusing message.
-	b, err := os.ReadFile(path)
+	b, err := io.ReadAll(io.LimitReader(f, maxMediaBytes+1))
 	if err != nil {
 		return tool.Result{}, err
+	}
+	if len(b) > maxMediaBytes {
+		return tool.Result{}, rejectOversize(path, b[:min(len(b), 512)], env.Inputs)
 	}
 	switch mime, format := sniffMedia(b); {
 	case format != "":
@@ -159,13 +182,8 @@ func (t readTool) Run(_ context.Context, env tool.Env, raw json.RawMessage) (too
 
 // rejectOversize returns the error for a file too large for any read mode,
 // naming it as unsupported media when its prefix is a known-but-unsendable
-// format and as an oversized text file otherwise. It reads only a short prefix,
-// so a huge file is never loaded to be refused.
-func rejectOversize(path string, inputs []session.Modality) error {
-	prefix, err := readPrefix(path, 512)
-	if err != nil {
-		return err
-	}
+// format and as an oversized text file otherwise.
+func rejectOversize(path string, prefix []byte, inputs []session.Modality) error {
 	switch mime, format := sniffMedia(prefix); {
 	case format != "":
 		return unsupported(path, mime, format, inputs)
@@ -175,15 +193,10 @@ func rejectOversize(path string, inputs []session.Modality) error {
 	return fmt.Errorf("file is larger than %d bytes", maxReadBytes)
 }
 
-// readPrefix reads at most n leading bytes of a file.
-func readPrefix(path string, n int) ([]byte, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
+// readPrefix reads at most n leading bytes from r.
+func readPrefix(r io.Reader, n int) ([]byte, error) {
 	buf := make([]byte, n)
-	read, err := io.ReadFull(f, buf)
+	read, err := io.ReadFull(r, buf)
 	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
 		return nil, err
 	}

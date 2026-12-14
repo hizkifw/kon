@@ -368,6 +368,21 @@ func TestShellReturnsWhenGrandchildHoldsOutput(t *testing.T) {
 	}
 }
 
+func TestHeadTailWriterKeepsTailAcrossSmallWritesAfterOverflow(t *testing.T) {
+	w := &headTailWriter{limit: 20}
+	_, _ = w.Write([]byte("0123456789abcdefghij"))
+	_, _ = w.Write([]byte("K")) // overflows into head/tail mode
+	_, _ = w.Write([]byte("LMNOP"))
+	_, _ = w.Write([]byte("QRSTU"))
+	got := w.String()
+	if !strings.HasPrefix(got, "0123456789") {
+		t.Fatalf("head lost: %q", got)
+	}
+	if !strings.HasSuffix(got, "LMNOPQRSTU") {
+		t.Fatalf("tail lost after small writes: %q", got)
+	}
+}
+
 // waitUntil polls cond until it holds, failing after a generous timeout. The
 // signal tests synchronize on what a command has done, never on how long it
 // ought to have taken.

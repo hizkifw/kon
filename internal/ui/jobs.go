@@ -376,7 +376,10 @@ func (m *Model) applyJobRead(w *jobWatch, read jobRead) {
 		w.showOutput()
 	}
 	if read.err != nil {
-		w.transcript.add(block{kind: blockError, text: tui.Sanitize(read.err.Error())})
+		text := tui.Sanitize(read.err.Error())
+		if n := len(w.transcript.blocks); n == 0 || w.transcript.blocks[n-1].kind != blockError || w.transcript.blocks[n-1].text != text {
+			w.transcript.add(block{kind: blockError, text: text})
+		}
 	}
 }
 

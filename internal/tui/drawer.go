@@ -334,7 +334,7 @@ func (s *Stack[H]) hints(h H, d *Drawer[H]) []Hint {
 	x := 1
 	add := func(text, key string) {
 		if len(out) > 0 {
-			x += len(" · ")
+			x += ansi.StringWidth(" · ")
 		}
 		out = append(out, Hint{Text: text, Key: key, X: x, W: ansi.StringWidth(text)})
 		x += ansi.StringWidth(text)
@@ -362,6 +362,9 @@ func (s *Stack[H]) hints(h H, d *Drawer[H]) []Hint {
 // deciding the hints. Everything under the top drawer, including lower
 // drawers, is dimmed.
 func (s *Stack[H]) Paint(h H, screen []string) []string {
+	if s.height <= 0 || s.width <= 0 {
+		return screen
+	}
 	for len(screen) < s.height {
 		screen = append(screen, "")
 	}
@@ -375,6 +378,9 @@ func (s *Stack[H]) Paint(h H, screen []string) []string {
 		}
 		r := s.Rect(i)
 		for row, line := range s.render(h, d, i) {
+			if r.Y+row >= len(screen) {
+				break
+			}
 			screen[r.Y+row] = Splice(screen[r.Y+row], line, r.X, r.W, s.width)
 		}
 	}
@@ -386,18 +392,29 @@ func (s *Stack[H]) Paint(h H, screen []string) []string {
 // the content, and the hint row.
 func (s *Stack[H]) render(h H, d *Drawer[H], level int) []string {
 	r, body := s.Rect(level), s.Body(level)
+	if r.H <= 0 {
+		return nil
+	}
 	lines := make([]string, 0, r.H)
 	lines = append(lines, s.titleRow(h, d, body.W))
-	view := d.view.View()
-	if highlighter, ok := d.Content.(Highlighter); ok && d.List == nil {
-		if decorate := highlighter.Highlight(body.W); decorate != nil {
-			view = d.view.ViewWith(decorate)
+	if r.H >= 3 {
+		view := d.view.View()
+		if highlighter, ok := d.Content.(Highlighter); ok && d.List == nil {
+			if decorate := highlighter.Highlight(body.W); decorate != nil {
+				view = d.view.ViewWith(decorate)
+			}
+		}
+		bodyLines := strings.Split(view, "\n")
+		if limit := r.H - 2; len(bodyLines) > limit {
+			bodyLines = bodyLines[:limit]
+		}
+		for _, line := range bodyLines {
+			lines = append(lines, Pad(line, body.W))
 		}
 	}
-	for _, line := range strings.Split(view, "\n") {
-		lines = append(lines, Pad(line, body.W))
+	if r.H >= 2 {
+		lines = append(lines, Pad(s.hintRow(h, d), body.W))
 	}
-	lines = append(lines, Pad(s.hintRow(h, d), body.W))
 	rule := s.Theme.Rule.Render("│")
 	for i := range lines {
 		lines[i] = rule + lines[i]

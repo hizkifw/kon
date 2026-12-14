@@ -85,7 +85,7 @@ func attachableMIME(b []byte) string {
 		return "image/webp"
 	case riff(b, "WAVE"):
 		return "audio/wav"
-	case len(b) >= 3 && bytes.Equal(b[:3], []byte("ID3")):
+	case len(b) >= 10 && bytes.Equal(b[:3], []byte("ID3")) && b[3] <= 4 && b[4] == 0 && (b[6]|b[7]|b[8]|b[9])&0x80 == 0:
 		return "audio/mpeg"
 	// An MPEG audio frame sync with layer III; JPEG's 0xFFD8 fails the
 	// sync bits and AAC's layer bits are zero.
@@ -110,7 +110,7 @@ func attachableMIME(b []byte) string {
 // empty for anything else.
 func unsupportedMIME(b []byte) (mime, format string) {
 	switch {
-	case len(b) >= 2 && b[0] == 'B' && b[1] == 'M':
+	case len(b) >= 14 && b[0] == 'B' && b[1] == 'M' && b[6] == 0 && b[7] == 0 && b[8] == 0 && b[9] == 0:
 		return "image/bmp", "BMP image"
 	case len(b) >= 4 && (bytes.Equal(b[:4], []byte("II*\x00")) || bytes.Equal(b[:4], []byte("MM\x00*"))):
 		return "image/tiff", "TIFF image"

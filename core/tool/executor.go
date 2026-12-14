@@ -40,11 +40,11 @@ func (e *Executor) Definitions() []session.ToolDefinition {
 func (e *Executor) Execute(ctx context.Context, name string, arguments json.RawMessage, progress func(any)) (Result, bool) {
 	tool, ok := e.registry.Lookup(name)
 	if !ok {
-		return Result{Content: fmt.Sprintf("error: unknown tool %q", name)}, true
+		return Result{Content: fmt.Sprintf("error: unknown tool %q", name), IsError: true}, true
 	}
 	result, err := tool.Run(ctx, Env{CWD: e.cwd, Inputs: e.inputs, Progress: progress}, arguments)
 	if err != nil {
-		return Result{Content: "error: " + err.Error()}, true
+		return Result{Content: "error: " + err.Error(), IsError: true}, true
 	}
 	return result, result.IsError
 }

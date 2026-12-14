@@ -1,6 +1,7 @@
 package codetools
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -264,6 +265,10 @@ func (j *Jobs) Start(command, cwd string) (int, int, error) {
 	pid := cmd.Process.Pid
 	if err := os.WriteFile(filepath.Join(dir, "pid"), []byte(strconv.Itoa(pid)+"\n"), 0o600); err != nil {
 		_ = killProcess(cmd)
+		_ = cmd.Wait()
+		_ = pr.Close()
+		_ = output.Close()
+		return 0, 0, err
 	}
 	j.next++
 	j.running[id] = cmd
@@ -281,6 +286,9 @@ func (j *Jobs) Start(command, cwd string) (int, int, error) {
 func (j *Jobs) wait(id int, command string, cmd *exec.Cmd, start time.Time, pr, output *os.File, copied chan struct{}) {
 	defer j.wg.Done()
 	err := cmd.Wait()
+	j.mu.Lock()
+	delete(j.running, id)
+	j.mu.Unlock()
 	elapsed := time.Since(start).Round(time.Second)
 	drain := time.AfterFunc(shellDrainWindow, func() { _ = pr.Close() })
 	<-copied
@@ -300,7 +308,6 @@ func (j *Jobs) wait(id int, command string, cmd *exec.Cmd, start time.Time, pr, 
 	}
 	dir := filepath.Join(j.dir, strconv.Itoa(id))
 	j.mu.Lock()
-	delete(j.running, id)
 	closed, userKilled := j.closed, j.userKilled[id]
 	delete(j.userKilled, id)
 	j.mu.Unlock()
@@ -363,8 +370,17 @@ func fileTail(path string, n int) string {
 	}
 	offset := max(0, info.Size()-window)
 	data := make([]byte, info.Size()-offset)
-	if _, err := f.ReadAt(data, offset); err != nil && !errors.Is(err, io.EOF) {
+	nRead, err := f.ReadAt(data, offset)
+	if err != nil && !errors.Is(err, io.EOF) {
 		return ""
+	}
+	data = data[:nRead]
+	if offset > 0 {
+		if nl := bytes.IndexByte(data, '\n'); nl >= 0 {
+			data = data[nl+1:]
+		} else {
+			data = []byte(strings.ToValidUTF8(string(data), ""))
+		}
 	}
 	lines, _ := tailLines(strings.TrimRight(string(data), "\n"), n)
 	return strings.Join(lines, "\n")

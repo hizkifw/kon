@@ -109,8 +109,16 @@ func Find(root, cwd string, id typedid.SessionID) (Summary, error) {
 			return summary, nil
 		}
 	}
-	return Summary{}, fmt.Errorf("session %s not found for this workspace", id)
+	return Summary{}, notFoundError{id: id}
 }
+
+type notFoundError struct{ id typedid.SessionID }
+
+func (e notFoundError) Error() string {
+	return fmt.Sprintf("session %s not found for this workspace", e.id)
+}
+
+func (notFoundError) Unwrap() error { return os.ErrNotExist }
 
 // readSummary parses just enough of a session file to describe it. It reads the
 // header directly and scans only the leading lines, stopping once the session is

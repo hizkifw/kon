@@ -40,22 +40,97 @@ func Write(w io.Writer, results []Result) error {
 }
 
 // Plain turns a provider's HTML fragment into text: tags are dropped and
-// entities decoded. Use it only for fields a provider documents as markup,
-// since it would also drop a literal "<b>" from plain text.
+// entities decoded. A bare '<' that does not form a valid HTML tag or comment
+// (such as "latency < 5ms" or "a<b, c>d") is kept as text rather than
+// swallowing part of the snippet.
 func Plain(fragment string) string {
 	var out strings.Builder
-	inTag := false
-	for _, r := range fragment {
-		switch {
-		case r == '<':
-			inTag = true
-		case r == '>' && inTag:
-			inTag = false
-		case !inTag:
-			out.WriteRune(r)
+	out.Grow(len(fragment))
+	for i := 0; i < len(fragment); {
+		if fragment[i] == '<' {
+			if end := htmlTagEnd(fragment, i); end > i {
+				i = end
+				continue
+			}
 		}
+		out.WriteByte(fragment[i])
+		i++
 	}
 	return oneLine(html.UnescapeString(out.String()))
+}
+
+// htmlTagEnd returns the byte offset just past an HTML tag or comment starting
+// at s[start] == '<', or -1 when s[start:] does not begin with valid tag syntax.
+func htmlTagEnd(s string, start int) int {
+	if strings.HasPrefix(s[start:], "<!--") {
+		if end := strings.Index(s[start+4:], "-->"); end >= 0 {
+			return start + 4 + end + 3
+		}
+		return -1
+	}
+	i := start + 1
+	if i >= len(s) {
+		return -1
+	}
+	closing := false
+	if s[i] == '/' {
+		closing = true
+		i++
+	}
+	if i >= len(s) || !isASCIIAlpha(s[i]) {
+		return -1
+	}
+	for i < len(s) && isTagNameChar(s[i]) {
+		i++
+	}
+	if i >= len(s) {
+		return -1
+	}
+	if closing {
+		for i < len(s) && isASCIIWhitespace(s[i]) {
+			i++
+		}
+		if i < len(s) && s[i] == '>' {
+			return i + 1
+		}
+		return -1
+	}
+	// A start tag's name must end at '>', '/', or whitespace; punctuation like
+	// ',' in "a<b, c>d" means '<' was a comparison operator, not markup.
+	if s[i] != '>' && s[i] != '/' && !isASCIIWhitespace(s[i]) {
+		return -1
+	}
+	var quote byte
+	for ; i < len(s); i++ {
+		c := s[i]
+		if quote != 0 {
+			if c == quote {
+				quote = 0
+			}
+			continue
+		}
+		switch c {
+		case '"', '\'':
+			quote = c
+		case '<':
+			return -1
+		case '>':
+			return i + 1
+		}
+	}
+	return -1
+}
+
+func isASCIIAlpha(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+}
+
+func isTagNameChar(b byte) bool {
+	return isASCIIAlpha(b) || (b >= '0' && b <= '9') || b == '-' || b == ':'
+}
+
+func isASCIIWhitespace(b byte) bool {
+	return b == ' ' || b == '\t' || b == '\n' || b == '\r'
 }
 
 // Day reduces a provider's timestamp to YYYY-MM-DD. It returns "" for

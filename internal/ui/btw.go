@@ -55,7 +55,7 @@ func (m Model) applySideEvent(event agent.Event) (tea.Model, tea.Cmd) {
 	m.side.run.track(t, event)
 	switch event.Kind {
 	case agent.EventText:
-		t.appendStream(tui.Sanitize(event.Text))
+		t.appendStream(event.Text)
 		m.side.run.setVerb(t, "Answering")
 	case agent.EventThinking:
 		m.side.run.setVerb(t, "Thinking")

@@ -26,7 +26,7 @@ import (
 // an optional value ("kon --resume" or "kon --resume ses_..."), which flag
 // cannot express.
 func runSession(args []string) (runErr error) {
-	resume, incognito := false, false
+	resume, hasResumeID, incognito := false, false, false
 	resumeID, systemPromptFile := "", ""
 	var instructions []instruction
 	for i := 0; i < len(args); i++ {
@@ -45,7 +45,7 @@ func runSession(args []string) (runErr error) {
 				resumeID = args[i]
 			}
 		case strings.HasPrefix(arg, "--resume="):
-			resume, resumeID = true, strings.TrimPrefix(arg, "--resume=")
+			resume, hasResumeID, resumeID = true, true, strings.TrimPrefix(arg, "--resume=")
 		case arg == "--incognito":
 			incognito = true
 		case arg == "--system-prompt-override":
@@ -54,6 +54,9 @@ func runSession(args []string) (runErr error) {
 			}
 			i++
 			systemPromptFile = args[i]
+			if systemPromptFile == "" {
+				return errors.New("--system-prompt-override needs a file")
+			}
 		case arg == "--instructions" || arg == "--instructions-file":
 			if i+1 >= len(args) {
 				return fmt.Errorf("%s needs a value", arg)
@@ -81,7 +84,7 @@ func runSession(args []string) (runErr error) {
 	}
 
 	var id typedid.SessionID
-	if resumeID != "" {
+	if hasResumeID || resumeID != "" {
 		parsed, err := typedid.ParseSessionID(resumeID)
 		if err != nil {
 			return err

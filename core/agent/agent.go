@@ -529,8 +529,8 @@ func (r *Runner) compactIfNeeded(ctx context.Context, force bool, emit func(Even
 	if len(items) > 1 && items[1].Summary {
 		historyStart = 2
 	}
-	cut := selectCut(items, r.limits.keepRecent())
-	if cut <= 1 || cut >= len(items) || items[cut].EntryID.IsZero() || items[cut].Summary {
+	cut := selectCut(items, historyStart, r.limits.keepRecent())
+	if cut <= historyStart || cut >= len(items) || items[cut].EntryID.IsZero() || items[cut].Summary {
 		if estimateContext(items[min(historyStart, len(items)):], nil) < r.limits.keepRecent() {
 			// Everything since the last summary fits in the kept window, so
 			// there is nothing older to fold away.
@@ -723,28 +723,28 @@ func estimateContext(items []session.ContextMessage, definitions []session.ToolD
 // selectCut keeps complete turns where possible. A turn starts at a user
 // message. Synthetic compaction-summary messages are never boundaries: they
 // carry the previous summary and must stay on the summarized side.
-func selectCut(items []session.ContextMessage, keepTokens tokens.Count) int {
-	if len(items) <= 2 {
+func selectCut(items []session.ContextMessage, historyStart int, keepTokens tokens.Count) int {
+	if len(items) <= historyStart+1 {
 		return -1
 	}
 	var accumulated tokens.Count
 	candidate := len(items) - 1
-	for i := len(items) - 1; i >= 1; i-- {
+	for i := len(items) - 1; i >= historyStart; i-- {
 		accumulated += estimateContext(items[i:i+1], nil)
 		candidate = i
 		if accumulated >= keepTokens {
 			break
 		}
 	}
-	for candidate > 1 && (items[candidate].Summary || items[candidate].Message.Role != session.RoleUser) {
+	for candidate > historyStart && (items[candidate].Summary || items[candidate].Message.Role != session.RoleUser) {
 		candidate--
 	}
-	if candidate > 1 && !items[candidate].Summary {
+	if candidate > historyStart && !items[candidate].Summary {
 		return candidate
 	}
 	// A single oversized turn can split before an assistant/tool-call group.
 	accumulated = 0
-	for i := len(items) - 1; i >= 2; i-- {
+	for i := len(items) - 1; i >= historyStart+1; i-- {
 		accumulated += estimateContext(items[i:i+1], nil)
 		if accumulated >= keepTokens && !items[i].Summary && items[i].Message.Role == session.RoleAssistant {
 			return i
